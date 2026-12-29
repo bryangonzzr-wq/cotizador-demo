@@ -1,4 +1,4 @@
-# Cotizador desde documentos: demostración
+# Portal de documentos y cotizaciones: demostración
 
 Página estática con datos ficticios. Todo se guarda en el navegador de quien la abre.
 
