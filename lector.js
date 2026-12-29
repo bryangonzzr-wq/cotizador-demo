@@ -11,6 +11,7 @@
   /* numbers. dec: ',' or '.' when the document shows which one marks the decimals, '' when unknown */
   const NUM = /\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d+)?/g;
   function number(s, dec) {
+    const odd = String(s).match(/(?<![\d.,])(\d{1,3}(?:([.,])\d{3})(?:\2\d{3})*)\2(\d{2})(?![\d.,])/); if (odd) return { n: Number(odd[1].replace(/\D/g, '') + '.' + odd[3]), sure: false, odd: true }; // 1.500.00: one of the two marks was misread
     const m = String(s).match(NUM); if (!m) return { n: null, sure: false }; if (m.length > 1) return { n: null, sure: false };
     let t = m[0], c = t.includes(','), d = t.includes('.'), sure = true;
     if (c && d) { const k = t.lastIndexOf(',') > t.lastIndexOf('.') ? ',' : '.'; t = t.replaceAll(k === ',' ? '.' : ',', '').replace(',', '.'); if (dec && k !== dec) sure = false; }
@@ -49,7 +50,7 @@
     const hs = w.map(x => x.y1 - x.y0).sort((a, b) => a - b), h = hs[hs.length >> 1];
     for (const x of w) { const m = (x.y0 + x.y1) / 2; let r = rows.slice(-3).find(r => Math.abs(r.m - m) < h * .55); if (!r) rows.push(r = { m, w: [] }); r.w.push(x); r.m += (m - r.m) / r.w.length; }
     return rows.sort((a, b) => a.m - b.m).map(r => {
-      const o = []; for (const x of r.w.sort((a, b) => a.x0 - b.x0)) { const l = o.at(-1); if (l && x.x0 - l.x1 < h * 1.15) { l.t += ' ' + x.t; l.x1 = Math.max(l.x1, x.x1); l.ink = l.ink || !!x.ink; } else o.push({ t: x.t, x0: x.x0, x1: x.x1, ink: !!x.ink }); }
+      const o = []; for (const x of r.w.sort((a, b) => a.x0 - b.x0)) { const l = o.at(-1); if (l && x.x0 - l.x1 < h * 1.15) { l.t += ' ' + x.t; l.x1 = Math.max(l.x1, x.x1); l.ink = l.ink || !!x.ink; l.um = l.um || !!x.um; l.alt = l.alt || x.alt; l.two = l.two && x.two ? Math.min(l.two, x.two) : l.two || x.two; } else o.push({ t: x.t, x0: x.x0, x1: x.x1, ink: !!x.ink, um: !!x.um, alt: x.alt, two: x.two }); }
       o.box = [Math.min(...r.w.map(x => x.x0)), Math.min(...r.w.map(x => x.y0)), Math.max(...r.w.map(x => x.x1)), Math.max(...r.w.map(x => x.y1))]; return o;
     });
   }
@@ -59,10 +60,13 @@
   const kind = t => { const k = norm(t); if (!k || k.length > 45) return ''; for (const n of ['cur', 'unit', 'code', 'date']) if (H[n].test(k)) return n; if (/\bunit/.test(k) || H.price.test(k) && !/\btotal\b/.test(k)) return 'price'; for (const n of ['total', 'qty', 'desc']) if (H[n].test(k)) return n; return ''; };
   function header(rows) { for (let i = 0; i < Math.min(rows.length, 40); i++) { const k = rows[i].map(c => /\d{2,}/.test(c.t) ? '' : kind(c.t)); if (rows[i].length > 1 && k.includes('price') && (k.includes('desc') || k.includes('unit') || k.includes('qty') || k.includes('code'))) return i; } return -1; }
   const INK = 'Hay algo junto al número que no se leyó. Mire si falta un dígito.';
+  const ALT = 'Dos lecturas de este número no coinciden. Compárelo dígito por dígito.', UND = 'La unidad no se leyó con claridad.', WEAK = 'El número salió poco claro en la foto. Compárelo dígito por dígito.', FORM = 'El número no tiene el mismo formato que los demás. Puede faltar o sobrar algo.';
+  // two readings of the same number: alt = they differ, two = 2 both clear, 1 same but weak, nothing = only read once
+  const doubt = (cells, opt) => cells.some(c => c.alt) ? ALT : opt.twice && !cells.some(c => c.two === 2) ? WEAK : '';
   const near = (c, h) => Math.max(0, c.x0 - h.x1, h.x0 - c.x1) * 10 + Math.min(Math.abs(c.x0 - h.x0), Math.abs(c.x1 - h.x1), Math.abs((c.x0 + c.x1 - h.x0 - h.x1) / 2));
-  const SKIP = /^(sub ?total|total|totales|iva|i v a|base imponible|monto|descuento|neto|exento|igtf|pagina|pag|telefono|tel|telf|rif|fecha|factura|control|nro|vence|direccion)\b/;
+  const SKIP = /^(precios? (sin|con|no|mas|incluye|sujetos?) |sub ?total|total|totales|iva|i v a|base imponible|monto|descuento|neto|exento|igtf|pagina|pag|telefono|tel|telf|rif|fecha|factura|control|nro|vence|direccion)\b/;
 
-  // opt: photo (every line must be compared), company (its own name), dec ('.' for spreadsheets, whose numbers are exact)
+  // opt: photo (every line must be compared), twice (numbers in the photo were read two times), company (its own name), dec ('.' for spreadsheets, whose numbers are exact)
   function table(rows, opt = {}) {
     const text = rows.map(r => r.map(c => c.t).join('  ')).join('\n'), n0 = norm(text), dec = opt.dec || decimals(text), h = header(rows), out = [], left = [], warn = [];
     const all = curOf(text), top = rows.slice(0, h < 0 ? 6 : h), first = top.map(r => r.map(c => c.t).join(' ')), co = first.find(l => /\b[CS]\.? ?A\.?(?=\W|$)|\bR\.? ?L\.?(?=\W|$)/.test(l) && l.length < 90);
@@ -74,23 +78,31 @@
       if (pr.length > 1) warn.push('hay varias columnas de precio, se usó "' + P.t + '"');
       const seen = [];
       for (const r of rows.slice(h + 1)) {
-        const g = new Map(); for (const c of r) { if (!c.t) continue; const to = head.reduce((a, b) => near(c, b) < near(c, a) ? b : a); g.set(to, g.has(to) ? { ...g.get(to), t: g.get(to).t + ' ' + c.t, ink: g.get(to).ink || c.ink } : c); }
+        const g = new Map(); for (const c of r) { if (!c.t) continue; const to = head.reduce((a, b) => near(c, b) < near(c, a) ? b : a); g.set(to, g.has(to) ? { ...g.get(to), t: g.get(to).t + ' ' + c.t, ink: g.get(to).ink || c.ink, um: g.get(to).um || c.um, alt: g.get(to).alt || c.alt, two: g.get(to).two || c.two } : c); }
         const at = k => { const x = head.find(c => c.k === k); return x && g.get(x)?.t || ''; };
         let d = D ? g.get(D)?.t || '' : '', u = at('unit'), pt = g.get(P)?.t || ''; const whole = r.map(c => c.t).join(' ');
         if (!d) { const alt = r.find(c => /[a-záéíóúñ]{3}/i.test(c.t) && c.t !== u && !curOf(c.t)); d = alt?.t || ''; }
-        if (SKIP.test(norm(d || whole)) && !u || !d && !pt || kind(d) === 'desc' && kind(pt) === 'price') continue;
+        if (SKIP.test(norm(d || whole)) && !known(u) || !d && !pt || kind(d) === 'desc' && kind(pt) === 'price') continue;
         const p = number(pt, dec); if (p.n == null && !u && !/\d/.test(pt)) { if (/\d/.test(whole)) left.push(whole); continue; }
         if (!u) { const m = tail(d); if (m) { d = m.d; u = m.u; } }
-        let hint = ''; const ink = g.get(P)?.ink; if (opt.photo && (!known(u) || u === 'm') && /^m\S{0,2}$/i.test(u)) u = '';
+        let hint = ''; const ink = g.get(P)?.ink; const uc = g.get(head.find(c => c.k === 'unit')); if (opt.photo) { u = u.replace(/^["'“”‘’«|]+/, ''); if ((!known(u) || uk(u) === 'm' && !uc?.um) && /^m\S{0,2}$/i.test(u)) u = ''; else if (u && !known(u)) if (u.length < 4) u = ''; else hint = UND; }
         const cur = curOf(pt) || curOf(at('cur')) || curOf(P.t) || all; seen.push(...dates(at('date')).slice(0, 1));
-        add(r, d, u, p, cur, { cost: /\bcosto\b/.test(norm(P.t)), sure: pr.length === 1 && !!u }); if (ink) hint = INK; if (hint) out.at(-1).hint = hint;
+        add(r, d, u, p, cur, { cost: /\bcosto\b/.test(norm(P.t)), sure: pr.length === 1 && !!u }); if (ink) hint = INK; if (p.n != null) hint = doubt([g.get(P)], opt) || hint; if (hint) out.at(-1).hint = hint; out.at(-1).raw = pt; if (p.odd) out.at(-1).odd = true;
       }
       T.dates = [...new Set(seen)].sort();
     } else for (const r of rows) {
-      const s = r.map(c => c.t).join(' '), l = loose(s, dec); if (!l) { if (/\d[.,]\d{2}\b/.test(s) && !SKIP.test(norm(s))) left.push(s); continue; }
-      add(r, l.d, l.u, l.p, curOf(s) || all, { sure: false }); if (r.some(c => c.ink)) out.at(-1).hint = INK;
+      const s = r.map(c => c.t).join(' '), l = loose(s, dec, !opt.photo || r.some(c => c.um)); if (!l) { if (/\d[.,]\d{2}\b/.test(s) && !SKIP.test(norm(s))) left.push(s); continue; }
+      add(r, l.d, l.u, l.p, curOf(s) || all, { sure: false }); if (r.some(c => c.ink)) out.at(-1).hint = INK; const q = doubt(r, opt); if (q) out.at(-1).hint = q; out.at(-1).raw = l.raw; if (l.p.odd) out.at(-1).odd = true;
     }
-    if (opt.photo) { const w = out.filter(i => i.p != null), f = w.filter(i => i.p % 1).length; if (f && f >= w.length / 2) for (const i of w) if (i.p >= 1000 && !(i.p % 1) && !/[.,]\d{2}(?!\d)/.test(i.src)) i.hint = 'Puede faltar la coma de los decimales.'; }
+    if (opt.photo) {
+      const w = out.filter(i => i.p != null), two = i => /[.,]\d{2}$/.test(String(i.raw).replace(/[^\d.,]/g, '')), f = w.filter(two).length;
+      for (const i of w) if (i.odd) i.hint = FORM; else if (f >= w.length / 2 && !two(i)) i.hint = /[.,]/.test(i.raw) ? FORM : 'Puede faltar la coma de los decimales.';
+      // the rows of a list are evenly spaced: a hole means that a line was not read
+      const y = out.filter(i => i.box).map(i => [(i.box[1] + i.box[3]) / 2, i.d]), st = y.slice(1).map((v, n) => v[0] - y[n][0]).sort((a, b) => a - b), m = st[st.length >> 1];
+      const no = out.filter(i => i.p == null).length; if (no > 2 && no >= out.length / 4) warn.push('hay ' + no + ' precios que no se leyeron, conviene pedir otra foto con luz pareja y sin brillo');
+      if (st.length > 2) y.slice(1).forEach((v, n) => { if (v[0] - y[n][0] > m * 1.7) warn.push('puede faltar una línea entre "' + y[n][1] + '" y "' + v[1] + '"'); });
+    }
+    for (const i of out) { delete i.raw; delete i.odd; }
     let ds = T.dates || []; if (ds.length > 1) warn.push('hay varias fechas, se usó la más antigua');
     if (!ds.length) { const f = text.split('\n').find(l => /fecha|vigen|actualiz/i.test(l) && dates(l).length); ds = f ? dates(f) : dates(text); }
     if (left.length) warn.push(...left.slice(0, 8).map(x => 'línea sin usar "' + x.slice(0, 120) + '"'));
@@ -98,17 +110,20 @@
     return { tipo: inv ? 'factura' : /lista de precios|tarifa/.test(n0) ? 'lista de precios' : 'otro', emisor: name.trim(), fecha: ds[0] || '', cur: all, items: out.slice(0, 300), ileg: warn };
   }
   // "Piedra picada m3" -> description and unit
-  function tail(d) { const m = d.match(/^(.*?)[\s,(]+(?:por |x |el |la )?([\p{L}³²]+\d?|c\/u)\.?\)?$/u); return m && m[1].trim() && known(m[2]) && uk(m[2]).length > 1 ? { d: m[1], u: m[2] } : null; }
+  function tail(d, meter) {
+    const q = d.match(/^(.*?\S)\s*\(\s*([\p{L}³²]+\d?|c\/u)\.?\s*\)(?:\s+\S{1,4}){0,4}$/u); if (q && known(q[2]) && (uk(q[2]) !== 'm' || meter)) return { d: q[1], u: q[2] }; // dots that lead to the price may be read as short words
+    const m = d.match(/^(.*?)[\s,(]+(?:por |x |el |la )?([\p{L}³²]+\d?|c\/u)\.?\)?$/u); return m && m[1].trim() && known(m[2]) && uk(m[2]).length > 1 ? { d: m[1], u: m[2] } : null;
+  }
   // a line without a table header: "Arena lavada 15,00 $ m3"
-  function loose(s, dec) {
+  function loose(s, dec, meter = true) {
     if (dates(s).length && !/\$|bs|usd/i.test(s) || SKIP.test(norm(s)) || /\b(rif|telf?|cel)\b/i.test(s) || !/[a-záéíóúñ]{3}/i.test(s)) return null;
     const n = [...s.matchAll(NUM)].filter(m => !/[\/\p{L}]$/u.test(s.slice(0, m.index)) && !/^(\s*["″'\/]|\s*(mm|cm|pulg|x\s*\d)|[³²]|\s*%)/i.test(s.slice(m.index + m[0].length)));
     const money = n.filter(m => /(\$|bs\.?|usd|ref\.?|€)\s*$/i.test(s.slice(0, m.index)) || /^\s*(\$|bs|usd|€|d[oó]lares|bol[ií]vares)/i.test(s.slice(m.index + m[0].length)));
     let c = money[0]; if (!c) { const v = n.map(m => number(m[0], dec).n); if (n.length >= 3 && Math.abs(v.at(-3) * v.at(-2) - v.at(-1)) < .02) c = n.at(-2); else c = n.filter(m => /[.,]\d{2}$/.test(m[0]))[0]; }
-    if (!c) return null; const p = number(c[0], dec);
+    if (!c) return null; const p = number(c[0], dec); if (/(^|\s)\d{1,3}\s+$/.test(s.slice(0, c.index)) && /^\d{3}([.,]|$)/.test(c[0])) p.n = null; // "6 720,00": the thousands mark was lost, a person types it
     let a = s.slice(0, c.index).replace(/(\$|bs\.?|usd|ref\.?|€|a|por)\s*$/i, ' ').replace(/[.:_\-–=\s]+$/, '').replace(/\s+(a|por)\s*$/i, ''), b = s.slice(c.index + c[0].length).replace(/^\s*(\$|bs\.?|usd|€|d[oó]lares|bol[ií]vares)/i, '').replace(/^[\s/.,-]+|\b(el|la|por|cada)\s+/gi, '').trim(), u = '';
-    const w = b.split(/\s+/)[0]; if (w && known(w)) u = w; const t = u ? null : tail(a.trim()); if (t) { a = t.d; u = t.u; } if (!/[a-záéíóúñ]{3}/i.test(a)) a = b.replace(w, '');
-    return /[a-záéíóúñ]{3}/i.test(a) ? { d: a.trim(), u, p } : null;
+    const w = b.split(/\s+/)[0]; if (w && known(w)) u = w; const t = u ? null : tail(a.trim(), meter); if (t) { a = t.d; u = t.u; } if (!/[a-záéíóúñ]{3}/i.test(a)) a = b.replace(w, '');
+    return /[a-záéíóúñ]{3}/i.test(a) ? { d: a.trim(), u, p, raw: c[0] } : null;
   }
 
   /* customer orders */
