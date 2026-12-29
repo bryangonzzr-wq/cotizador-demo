@@ -1,0 +1,7 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'"><meta name="robots" content="noindex">
+<title>Demostración: Cotizador desde documentos</title><link rel="icon" href="data:,"><link rel="stylesheet" href="app.css"></head><body>
+<p class="demo">Demostración con datos ficticios. Lo que suba se queda en este dispositivo y no se envía a ningún lado.</p><header><div class="row sp"><h1>Cotizador desde documentos</h1><div class="row" id="top" hidden><select id="cli" aria-label="Empresa" style="width:auto;max-width:240px"></select><button data-a="newcli" id="nc">Nueva empresa</button><button data-a="side" id="sd">Ver como la empresa</button><button data-a="reset0" id="rs">Empezar de cero</button></div></div><nav id="nav"></nav></header>
+<main id="main"><p>Cargando.</p></main>
+<div class="msg" id="msg" role="status"></div><dialog id="dlg"></dialog>
+<script src="lector.js"></script><script src="app.js"></script></body></html>
